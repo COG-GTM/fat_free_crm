@@ -47,8 +47,10 @@ describe Version, ".recent_for_user", :versioning do
       Version.delete_all
 
       rng = Random.new(126)
+      # Shuffled timestamps so created_at order differs from insertion (id) order.
+      minute_offsets = (0...150).to_a.shuffle(random: rng)
       150.times do |i|
-        at = base_time + i.minutes
+        at = base_time + minute_offsets[i].minutes
         case i % 7
         when 0 then view_version(tasks.sample(random: rng), at: at)
         when 1 then view_version(entities.sample(random: rng), at: at, user: other_user)
@@ -59,6 +61,7 @@ describe Version, ".recent_for_user", :versioning do
 
       expected = legacy_recent_for_user(current_user).map(&:id)
       expect(expected).not_to be_empty
+      expect(expected).not_to eq(expected.sort.reverse)
       expect(Version.recent_for_user(current_user).map(&:id)).to eq(expected)
     end
 
@@ -192,6 +195,42 @@ describe Version, ".recent_for_user", :versioning do
       expect(Version.where(item_type: 'Account', item_id: removed.id, event: 'destroy')).to exist
       expect(Version.recent_for_user(current_user).map(&:item_id)).to eq([kept.id])
     end
+  end
+
+  it "instantiates only the deduplicated versions, not every matching history row" do
+    accounts = Array.new(3) { create(:account, user: current_user) }
+    Version.delete_all
+    60.times { |i| view_version(accounts[i % 3], at: base_time + i.seconds) }
+
+    instantiated = 0
+    callback = lambda do |*, payload|
+      instantiated += payload[:record_count] if payload[:class_name] == 'Version'
+    end
+    result = ActiveSupport::Notifications.subscribed(callback, 'instantiation.active_record') do
+      Version.recent_for_user(current_user)
+    end
+
+    expect(result.size).to eq(3)
+    expect(instantiated).to eq(3)
+  end
+
+  it "grows the batch size when deleted entities keep the result short" do
+    live = create(:account, user: current_user)
+    deleted = Array.new(25) { create(:account, user: current_user) }
+    Version.delete_all
+    view_version(live, at: base_time)
+    deleted.each_with_index { |acc, i| view_version(acc, at: base_time + (i + 1).minutes) }
+    deleted.each(&:destroy)
+
+    ranking_queries = 0
+    callback = ->(*, payload) { ranking_queries += 1 if payload[:sql].include?('ROW_NUMBER') }
+    result = ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+      Version.recent_for_user(current_user, 2)
+    end
+
+    expect(result.map(&:item_id)).to eq([live.id])
+    # batch sizes 2, 4, 8, 16 cover the 26 ranked rows; fixed batches of 2 would need 14 queries
+    expect(ranking_queries).to be <= 4
   end
 
   it "returns Version records with their items eager loaded" do
