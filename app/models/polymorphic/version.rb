@@ -26,7 +26,9 @@ class Version < PaperTrail::Version
       return [] if limit <= 0
 
       versions = []
+      seen = {}
       offset = 0
+      batch_size = limit
       base_scope = where(whodunnit: user.id.to_s, item_type: ENTITIES).where.not(item_id: nil)
 
       while versions.size < limit
@@ -34,7 +36,7 @@ class Version < PaperTrail::Version
                      .select("id, created_at, ROW_NUMBER() OVER (PARTITION BY item_type, item_id ORDER BY created_at DESC, id DESC) AS rn")
                      .to_sql
         ids = connection.select_values(
-          "SELECT id FROM (#{ranked_sql}) ranked_versions WHERE rn = 1 ORDER BY created_at DESC, id DESC LIMIT #{limit} OFFSET #{offset}"
+          "SELECT id FROM (#{ranked_sql}) ranked_versions WHERE rn = 1 ORDER BY created_at DESC, id DESC LIMIT #{batch_size} OFFSET #{offset}"
         ).map(&:to_i)
 
         break if ids.empty?
@@ -42,13 +44,21 @@ class Version < PaperTrail::Version
         batch_by_id = includes(:item).where(id: ids).index_by(&:id)
         ids.each do |id|
           version = batch_by_id[id]
-          versions << version if version&.item.present?
+          next if version&.item.blank?
+
+          key = [version.item_type, version.item_id]
+          next if seen[key]
+
+          seen[key] = true
+          versions << version
           break if versions.size >= limit
         end
 
-        break if ids.size < limit
+        break if ids.size < batch_size
 
-        offset += limit
+        # offset advances over ranked distinct (item_type, item_id) rows while versions collects only live items
+        offset += batch_size
+        batch_size = [batch_size * 2, 100].min
       end
       versions[0...limit]
     end
