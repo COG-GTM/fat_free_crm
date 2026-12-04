@@ -238,6 +238,30 @@ describe Version, ".recent_for_user", :versioning do
     expect(versions_queries).to be_between(1, 8)
   end
 
+  it "skips an entity already returned when new activity shifts it into the next batch" do
+    live = Array.new(3) { create(:account, user: current_user) }
+    deleted = create(:account, user: current_user)
+    newcomer = create(:account, user: current_user)
+    Version.delete_all
+    live.each_with_index { |acc, i| view_version(acc, at: base_time - i.minutes) }
+    view_version(deleted, at: base_time + 1.minute)
+    deleted.destroy
+
+    # After the first batch, a new view pushes every ranked row down by one, so the
+    # second batch starts with the live entity the first batch already returned.
+    ranking_calls = 0
+    allow(Version.connection).to receive(:select_values).and_wrap_original do |original, *args|
+      ids = original.call(*args)
+      ranking_calls += 1
+      view_version(newcomer, at: base_time + 1.hour) if ranking_calls == 1
+      ids
+    end
+
+    result = Version.recent_for_user(current_user, 2)
+    expect(ranking_calls).to be >= 2
+    expect(result.map(&:item_id)).to eq([live[0].id, live[1].id])
+  end
+
   it "returns Version records with their items eager loaded" do
     accounts = Array.new(3) { create(:account, user: current_user) }
     Version.delete_all
