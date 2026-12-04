@@ -353,11 +353,10 @@ describe Version, versioning: true do
     end
 
     it "returns the ten newest items by default and honors a larger explicit limit" do
-      recent_accounts = create_list(:account, 10, user: current_user)
-      older_accounts = create_list(:account, 2, user: current_user)
+      accounts = Array.new(12) { |index| create(:account, name: "Recent item account #{index}", user: current_user) }
       Version.delete_all
       timestamp = Time.zone.local(2026, 1, 1, 12, 0, 0)
-      versions = (older_accounts + recent_accounts).each_with_index.map do |account, index|
+      versions = accounts.each_with_index.map do |account, index|
         create(:version, item: account, whodunnit: current_user.id.to_s, created_at: timestamp + index.minutes)
       end
 
