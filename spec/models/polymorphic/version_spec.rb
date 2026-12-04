@@ -333,11 +333,11 @@ describe Version, versioning: true do
       contact = create(:contact, id: account.id, user: current_user)
       Version.delete_all
       timestamp = Time.zone.local(2026, 1, 1, 12, 0, 0)
-      create(:version, item: account, event: "view", whodunnit: current_user.id.to_s, created_at: timestamp)
-      contact_version = create(:version, item: contact, event: "create", whodunnit: current_user.id.to_s, created_at: timestamp)
-      account_version = create(:version, item: account, event: "update", whodunnit: current_user.id.to_s, created_at: timestamp)
+      contact_version = create(:version, id: 30, item: contact, event: "create", whodunnit: current_user.id.to_s, created_at: timestamp)
+      create(:version, id: 10, item: account, event: "view", whodunnit: current_user.id.to_s, created_at: timestamp)
+      account_version = create(:version, id: 20, item: account, event: "update", whodunnit: current_user.id.to_s, created_at: timestamp)
 
-      expect(Version.recent_for_user(current_user)).to eq([account_version, contact_version])
+      expect(Version.recent_for_user(current_user)).to eq([contact_version, account_version])
     end
 
     it "does not let another user's newer interaction displace this user's version of a public entity" do
