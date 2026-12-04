@@ -41,18 +41,21 @@ feature 'Accounts', '
     end
   end
 
-  scenario "excludes accounts that are private or shared only with another user from Recent Items" do
+  scenario "does not record recent views when access to a private or shared account is denied" do
     owner = create(:user)
     other_user = create(:user)
     private_account = create(:account, user: owner, access: "Private")
     shared_account = create(:account, user: owner, access: "Shared", user_ids: [other_user.id])
 
-    [private_account, shared_account].each do |account|
-      create(:version, item: account, event: "view", whodunnit: owner.id.to_s)
-      visit account_path(account)
+    with_versioning do
+      [private_account, shared_account].each do |account|
+        create(:version, item: account, event: "view", whodunnit: owner.id.to_s)
+        visit account_path(account)
 
-      expect(page).to have_current_path(accounts_page)
-      expect(page).to have_content(I18n.t(:msg_not_authorized))
+        expect(page).to have_current_path(accounts_page)
+        expect(page).to have_content(I18n.t(:msg_not_authorized))
+        expect(Version.for(@user).where(item: account, event: "view")).to be_empty
+      end
     end
     expect(find('#recently')).to have_text(I18n.t(:no_recent_items))
   end
