@@ -255,4 +255,77 @@ describe Version, versioning: true do
       expect(visible_versions.map(&:event).sort).to eq(%w[create update])
     end
   end
+
+  describe ".recent_for_user" do
+    before { Version.delete_all }
+
+    it "returns distinct entities ordered by most recent created_at and skips deleted items and non-entity types" do
+      base_time = Time.zone.local(2026, 1, 1, 12, 0, 0)
+      account = create(:account, user: current_user)
+      contact = create(:contact, user: current_user)
+      deleted_lead = create(:lead, user: current_user)
+      task = create(:task, user: current_user)
+      other_user = create(:user)
+      other_account = create(:account, user: other_user)
+      Version.delete_all
+
+      create(:version, item: account, event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + 1.minute)
+      latest_contact = create(:version, item: contact, event: 'update', whodunnit: current_user.id.to_s, created_at: base_time + 2.minutes)
+      latest_account = create(:version, item: account, event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + 3.minutes)
+      create(:version, item: deleted_lead, event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + 4.minutes)
+      create(:version, item: task, event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + 5.minutes)
+      create(:version, item: other_account, event: 'view', whodunnit: other_user.id.to_s, created_at: base_time + 6.minutes)
+      deleted_lead.destroy
+
+      result = Version.recent_for_user(current_user)
+      expect(result.map(&:id)).to eq([latest_account.id, latest_contact.id])
+    end
+
+    it "uses a single pass even when a user has many repeated versions on a few entities" do
+      base_time = Time.zone.local(2026, 1, 1, 12, 0, 0)
+      accounts = Array.new(3) { create(:account, user: current_user) }
+      Version.delete_all
+
+      60.times do |i|
+        create(:version, item: accounts[i % 3], event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + i.seconds)
+      end
+
+      queries = []
+      callback = lambda do |*, payload|
+        next if payload[:name] == 'SCHEMA' || payload[:cached]
+
+        queries << payload[:sql]
+      end
+
+      result = ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+        Version.recent_for_user(current_user)
+      end
+
+      expect(result.map(&:item_id)).to eq([accounts[2].id, accounts[1].id, accounts[0].id])
+      expect(queries.size).to be <= 3
+    end
+
+    it "fetches subsequent batches when deleted items occupy the first batch" do
+      base_time = Time.zone.local(2026, 1, 1, 12, 0, 0)
+      live_accounts = Array.new(3) { create(:account, user: current_user) }
+      deleted_accounts = Array.new(4) { create(:account, user: current_user) }
+      Version.delete_all
+
+      live_accounts.each_with_index do |acc, i|
+        create(:version, item: acc, event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + i.minutes)
+      end
+      deleted_accounts.each_with_index do |acc, i|
+        create(:version, item: acc, event: 'view', whodunnit: current_user.id.to_s, created_at: base_time + (10 + i).minutes)
+        acc.destroy
+      end
+
+      result = Version.recent_for_user(current_user, 2)
+      expect(result.map(&:item_id)).to eq([live_accounts[2].id, live_accounts[1].id])
+    end
+
+    it "returns an empty array when limit is zero or negative" do
+      expect(Version.recent_for_user(current_user, 0)).to eq([])
+      expect(Version.recent_for_user(current_user, -1)).to eq([])
+    end
+  end
 end
