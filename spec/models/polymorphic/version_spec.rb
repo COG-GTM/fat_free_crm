@@ -327,5 +327,45 @@ describe Version, versioning: true do
       expect(Version.recent_for_user(current_user, 0)).to eq([])
       expect(Version.recent_for_user(current_user, -1)).to eq([])
     end
+
+    it "keeps different entity types with the same id and breaks timestamp ties by version id" do
+      account = create(:account, user: current_user)
+      contact = create(:contact, id: account.id, user: current_user)
+      Version.delete_all
+      timestamp = Time.zone.local(2026, 1, 1, 12, 0, 0)
+      contact_version = create(:version, id: 30, item: contact, event: "create", whodunnit: current_user.id.to_s, created_at: timestamp)
+      create(:version, id: 10, item: account, event: "view", whodunnit: current_user.id.to_s, created_at: timestamp)
+      account_version = create(:version, id: 20, item: account, event: "update", whodunnit: current_user.id.to_s, created_at: timestamp)
+
+      expect(Version.recent_for_user(current_user)).to eq([contact_version, account_version])
+    end
+
+    it "does not let another user's newer interaction displace this user's version of a public entity" do
+      account = create(:account, user: current_user, access: "Public")
+      other_user = create(:user)
+      Version.delete_all
+      timestamp = Time.zone.local(2026, 1, 1, 12, 0, 0)
+      own_version = create(:version, item: account, event: "view", whodunnit: current_user.id.to_s, created_at: timestamp)
+      other_version = create(:version, item: account, event: "view", whodunnit: other_user.id.to_s, created_at: timestamp + 1.minute)
+
+      expect(Version.recent_for_user(current_user)).to eq([own_version])
+      expect(Version.recent_for_user(other_user)).to eq([other_version])
+    end
+
+    it "returns the ten newest items by default and honors a larger explicit limit" do
+      accounts = Array.new(12) { |index| create(:account, name: "Recent item account #{index}", user: current_user) }
+      Version.delete_all
+      timestamp = Time.zone.local(2026, 1, 1, 12, 0, 0)
+      versions = accounts.each_with_index.map do |account, index|
+        create(:version, item: account, whodunnit: current_user.id.to_s, created_at: timestamp + index.minutes)
+      end
+
+      expect(Version.recent_for_user(current_user)).to eq(versions.reverse.first(10))
+      expect(Version.recent_for_user(current_user, 11)).to eq(versions.reverse.first(11))
+    end
+
+    it "returns an empty array when the user has no versions" do
+      expect(Version.recent_for_user(current_user)).to eq([])
+    end
   end
 end

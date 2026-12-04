@@ -24,6 +24,42 @@ feature 'Accounts', '
     expect(page).to have_content('Create Account')
   end
 
+  scenario 'shows each recently viewed account once, with the latest visit first' do
+    first_account = create(:account, name: "First account", user: @user)
+    second_account = create(:account, name: "Second account", user: @user)
+    timestamp = Time.current
+
+    with_versioning do
+      [first_account, second_account, first_account].each_with_index do |account, index|
+        Timecop.freeze(timestamp + index.seconds) { visit account_path(account) }
+      end
+    end
+    visit accounts_page
+
+    within('#recently') do
+      expect(all('li a').map(&:text)).to eq(['First account', 'Second account'])
+    end
+  end
+
+  scenario "does not record recent views when access to a private or shared account is denied" do
+    owner = create(:user)
+    other_user = create(:user)
+    private_account = create(:account, user: owner, access: "Private")
+    shared_account = create(:account, user: owner, access: "Shared", user_ids: [other_user.id])
+
+    with_versioning do
+      [private_account, shared_account].each do |account|
+        create(:version, item: account, event: "view", whodunnit: owner.id.to_s)
+        visit account_path(account)
+
+        expect(page).to have_current_path(accounts_page)
+        expect(page).to have_content(I18n.t(:msg_not_authorized))
+        expect(Version.for(@user).where(item: account, event: "view")).to be_empty
+      end
+    end
+    expect(find('#recently')).to have_text(I18n.t(:no_recent_items))
+  end
+
   scenario 'should create a new account', js: true do
     with_versioning do
       visit accounts_page
