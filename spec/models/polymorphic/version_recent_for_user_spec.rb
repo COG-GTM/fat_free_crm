@@ -247,13 +247,16 @@ describe Version, ".recent_for_user", :versioning do
     view_version(deleted, at: base_time + 1.minute)
     deleted.destroy
 
-    # After the first batch, a new view pushes every ranked row down by one, so the
-    # second batch starts with the live entity the first batch already returned.
+    # After the first batch returns live[0], it is viewed again and a newer entity pushes
+    # that new version into the second batch, so it arrives with a different version id.
     ranking_calls = 0
     allow(Version.connection).to receive(:select_values).and_wrap_original do |original, *args|
       ids = original.call(*args)
       ranking_calls += 1
-      view_version(newcomer, at: base_time + 1.hour) if ranking_calls == 1
+      if ranking_calls == 1
+        view_version(live[0], at: base_time + 1.hour)
+        view_version(newcomer, at: base_time + 2.hours)
+      end
       ids
     end
 
