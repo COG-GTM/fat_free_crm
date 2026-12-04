@@ -270,12 +270,19 @@ describe Version, ".recent_for_user", :versioning do
     Version.delete_all
     accounts.each_with_index { |acc, i| view_version(acc, at: base_time + i.minutes) }
 
-    result = Version.recent_for_user(current_user)
-    expect(result).to all(be_a(Version))
+    account_queries = 0
+    callback = lambda do |*, payload|
+      next if payload[:name] == 'SCHEMA' || payload[:cached]
 
-    queries = []
-    callback = ->(*, payload) { queries << payload[:sql] unless payload[:name] == 'SCHEMA' }
-    ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') { result.each(&:item) }
-    expect(queries).to be_empty
+      account_queries += 1 if payload[:sql].match?(/\bFROM\s+"?accounts"?/i)
+    end
+    result = ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
+      Version.recent_for_user(current_user).each(&:item)
+    end
+
+    expect(result).to all(be_a(Version))
+    expect(result.map(&:item)).to match_array(accounts)
+    # One preload query for the single batch; lazy loading would run one per version.
+    expect(account_queries).to eq(1)
   end
 end
