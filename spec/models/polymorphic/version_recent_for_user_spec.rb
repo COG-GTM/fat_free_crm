@@ -222,15 +222,20 @@ describe Version, ".recent_for_user", :versioning do
     deleted.each_with_index { |acc, i| view_version(acc, at: base_time + (i + 1).minutes) }
     deleted.each(&:destroy)
 
-    ranking_queries = 0
-    callback = ->(*, payload) { ranking_queries += 1 if payload[:sql].include?('ROW_NUMBER') }
+    versions_queries = 0
+    callback = lambda do |*, payload|
+      next if payload[:name] == 'SCHEMA' || payload[:cached]
+
+      versions_queries += 1 if payload[:sql].match?(/\bversions\b/i)
+    end
     result = ActiveSupport::Notifications.subscribed(callback, 'sql.active_record') do
       Version.recent_for_user(current_user, 2)
     end
 
     expect(result.map(&:item_id)).to eq([live.id])
-    # batch sizes 2, 4, 8, 16 cover the 26 ranked rows; fixed batches of 2 would need 14 queries
-    expect(ranking_queries).to be <= 4
+    # batch sizes 2, 4, 8, 16 cover the 26 ranked rows: one ranking query plus one load per batch.
+    # Fixed batches of 2 would need 14 batches (28 queries).
+    expect(versions_queries).to be_between(1, 8)
   end
 
   it "returns Version records with their items eager loaded" do
