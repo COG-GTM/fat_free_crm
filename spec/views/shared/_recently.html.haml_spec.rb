@@ -30,6 +30,8 @@ describe "shared/_recently" do
 
     links = Nokogiri::HTML(rendered).css("#recently li dt a").map(&:text)
     expect(links).to eq(["Alpha Inc", "Bravo Person"])
-    expect(rendered).to have_tag("li.last", text: /Bravo Person/)
+    rows = Nokogiri::HTML(rendered).css("#recently li")
+    expect(rows.map { |row| row["class"].to_s.split.include?("last") }).to eq([false, true])
+    expect(rows.last.text).to include("Bravo Person")
   end
 end
