@@ -113,6 +113,8 @@ Specific features that are not 'Fat Free' in nature, can be added by creating Ra
 
 Tests can easily be run by typing 'rake' but please note that they do take a while to run!
 
+The JavaScript feature specs in `spec/features` drive a headless Firefox through Selenium by default, so install Firefox first (`firefox-esr` on Debian). Without it, those specs fail with `Selenium::WebDriver::Error::SessionNotCreatedError`. Setting `BROWSER=chrome` switches them to Chrome (see `spec/features/support/browser.rb`). Before the first run, load the schema into the `test` database from `config/database.yml` with `DB=sqlite RAILS_ENV=test bundle exec rake spec:preparedb`, as CI does; without it the specs fail with `no such table`.
+
 
 ## Main contributors
 
