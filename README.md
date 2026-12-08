@@ -113,6 +113,8 @@ Specific features that are not 'Fat Free' in nature, can be added by creating Ra
 
 Tests can easily be run by typing 'rake' but please note that they do take a while to run!
 
+The feature specs in `spec/features` drive a headless Firefox through Selenium, so install Firefox first (`firefox-esr` on Debian, `firefox` elsewhere). Without it, those specs fail with `Selenium::WebDriver::Error::SessionNotCreatedError`. The test database is the `test` entry in `config/database.yml`.
+
 
 ## Main contributors
 
